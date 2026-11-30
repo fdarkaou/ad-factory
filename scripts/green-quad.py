@@ -23,7 +23,10 @@ def read_ppm(stream):
         if idx >= len(data):
             raise SystemExit('green-quad: input is not a binary PPM image (truncated header)')
         if data[idx:idx + 1] == b'#':
-            idx = data.index(b'\n', idx)
+            nl = data.find(b'\n', idx)
+            if nl == -1:
+                raise SystemExit('green-quad: input is not a binary PPM image (unterminated comment)')
+            idx = nl + 1
             continue
         end = idx
         while end < len(data) and not data[end:end + 1].isspace():
@@ -32,18 +35,38 @@ def read_ppm(stream):
         idx = end
     if parts[0] != b'P6':
         raise SystemExit('green-quad: input is not a binary PPM (P6) image')
-    width, height = int(parts[1]), int(parts[2])
-    return width, height, data[idx + 1:]
+    try:
+        width, height, maxval = int(parts[1]), int(parts[2]), int(parts[3])
+    except ValueError:
+        raise SystemExit('green-quad: invalid PPM header dimensions or maxval')
+    if width <= 0 or height <= 0 or maxval != 255:
+        raise SystemExit(f'green-quad: unsupported PPM header ({width}x{height}, maxval={maxval})')
+    px = data[idx + 1:]
+    expected = width * height * 3
+    if len(px) < expected:
+        raise SystemExit(
+            f'green-quad: truncated PPM pixel buffer (expected {expected} bytes, got {len(px)})'
+        )
+    return width, height, px
 
 
 def fit_line(points):
     """Fit u = a*v + b with iterative outlier rejection. points: (v, u)."""
     pts = list(points)
+    if len(pts) < 2:
+        raise SystemExit('green-quad: not enough green edge points to fit a line')
+    a = 0.0
+    b = 0.0
     for _ in range(6):
         n = len(pts)
-        sv = sum(p[0] for p in pts); su = sum(p[1] for p in pts)
-        svv = sum(p[0] * p[0] for p in pts); svu = sum(p[0] * p[1] for p in pts)
-        a = (n * svu - sv * su) / (n * svv - sv * sv)
+        sv = sum(p[0] for p in pts)
+        su = sum(p[1] for p in pts)
+        svv = sum(p[0] * p[0] for p in pts)
+        svu = sum(p[0] * p[1] for p in pts)
+        denom = n * svv - sv * sv
+        if abs(denom) < 1e-12:
+            raise SystemExit('green-quad: degenerate or collinear green edge (cannot fit line)')
+        a = (n * svu - sv * su) / denom
         b = (su - a * sv) / n
         kept = [p for p in pts if abs(p[1] - (a * p[0] + b)) <= MAX_RESIDUAL]
         if len(kept) == len(pts) or len(kept) < 20:
@@ -72,20 +95,30 @@ def main():
         cut = int(len(keys) * EDGE_TRIM)
         return keys[cut:len(keys) - cut]
 
-    left = fit_line((y, rows[y][0]) for y in middle(ys))    # x = a*y + b
-    right = fit_line((y, rows[y][1]) for y in middle(ys))
-    top = fit_line((x, cols[x][0]) for x in middle(xs))     # y = a*x + b
-    bottom = fit_line((x, cols[x][1]) for x in middle(xs))
+    mid_ys = middle(ys)
+    mid_xs = middle(xs)
+    if len(mid_ys) < 2 or len(mid_xs) < 2:
+        raise SystemExit('green-quad: no green screen detected (region empty or too small)')
+
+    left = fit_line((y, rows[y][0]) for y in mid_ys)    # x = a*y + b
+    right = fit_line((y, rows[y][1]) for y in mid_ys)
+    top = fit_line((x, cols[x][0]) for x in mid_xs)     # y = a*x + b
+    bottom = fit_line((x, cols[x][1]) for x in mid_xs)
 
     def cross(vertical, horizontal):
         (a1, b1), (a2, b2) = vertical, horizontal
-        y = (a2 * b1 + b2) / (1 - a2 * a1)
+        denom = 1.0 - a2 * a1
+        if abs(denom) < 1e-12:
+            raise SystemExit('green-quad: parallel green edges (cannot intersect corners)')
+        y = (a2 * b1 + b2) / denom
         return [round(a1 * y + b1, 2), round(y, 2)]
 
     corners = [cross(left, top), cross(right, top), cross(right, bottom), cross(left, bottom)]
     tl, tr, br, bl = corners
     top_len = ((tr[0] - tl[0]) ** 2 + (tr[1] - tl[1]) ** 2) ** 0.5
     left_len = ((bl[0] - tl[0]) ** 2 + (bl[1] - tl[1]) ** 2) ** 0.5
+    if top_len <= 0 or left_len <= 0:
+        raise SystemExit('green-quad: degenerate zero-area green quad')
     print(json.dumps({"size": [width, height], "corners": corners,
                       "width_over_height": round(top_len / left_len, 4)}))
 

@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run script tests
+        run: node --test scripts/*.test.mjs
+
+      - name: Compile Python scripts
+        run: python3 -m py_compile scripts/green-quad.py
+
+      - name: Check bash syntax
+        run: bash -n scripts/composite-screen.sh
+
+      - name: Run shellcheck
+        run: shellcheck scripts/composite-screen.sh

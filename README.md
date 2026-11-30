@@ -2,7 +2,7 @@
 
 A Claude Code project that runs a static-image Meta ad factory for a mobile app. Every day it studies competitor ads, makes new statics from your product notes, uploads them to Meta as paused ads, pauses losers by fixed rules and asks you before anything goes live or any budget moves.
 
-It is a set of Claude Code skills plus two small Node scripts. No server, no database, no dependencies.
+It is a set of Claude Code skills plus four small scripts (two Node, one Python, one Bash). No server, no database, no runtime dependencies.
 
 ## How it works
 
@@ -36,6 +36,29 @@ flowchart LR
 | Pausing ads that break a kill rule | |
 
 Approvals are lines in `state/approvals.md`. Change `[ ]` to `[x]` (or tell Claude "approve APR-...") and the next run applies them. The daily report lists every pending approval at the top.
+
+#### Example daily report and approval flow
+
+Redacted `reports/2026-11-18.md`:
+
+```markdown
+# Daily Loop Report (2026-11-18)
+
+## Pending approvals
+- `APR-014`: Activate `AF_20261118_onboarding-speed_v2` (ad id `1202100000000001`, 4:5 static)
+- `APR-015`: Raise daily budget on `AS_US_iOS_Broad` from $50 to $60 (+20%, winner CPA $8.40 vs $12.00 target)
+
+## Automated actions taken
+- Paused `AF_20261112_price-anchor_v1`: $26.80 spent, 0 trials (rule: 2x target CPA with 0 conversions)
+- Uploaded 2 new paused statics (`creatives/2026-11-18/`), 6 Genviral credits used
+```
+
+Corresponding `state/approvals.md` (tick `[x]` to approve on the next run):
+
+```markdown
+- [x] APR-014 | activate_ad | ad_id=1202100000000001 | AF_20261118_onboarding-speed_v2
+- [ ] APR-015 | budget_change | adset_id=1202100000000099 | $50 -> $60/day
+```
 
 ## Requirements
 
